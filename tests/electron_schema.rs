@@ -192,3 +192,28 @@ fn checkouts_inherit_the_exact_owning_workspace_route() {
         .failed()
         .says("checkout belongs to multiple workspaces");
 }
+
+#[test]
+fn resolve_session_refuses_ambiguous_agent_aliases() {
+    let s = Sandbox::new();
+    let db = database(&s);
+    let result = std::process::Command::new("sqlite3")
+        .arg(&db)
+        .arg("update sessions set claude_session_id='agent-one' where id='s2'")
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    let env = [("CONDUCTOR_DB", db.as_str())];
+    assert!(s
+        .hats_env(&["resolve-session", "agent-one"], &env)
+        .ok()
+        .stdout
+        .is_empty());
+    assert_eq!(
+        s.hats_env(&["resolve-session", "s1"], &env)
+            .ok()
+            .stdout
+            .trim(),
+        "/tmp/ws/one"
+    );
+}

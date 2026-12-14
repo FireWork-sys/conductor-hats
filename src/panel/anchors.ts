@@ -1,6 +1,9 @@
 /** Identify a visible creation card without mistaking the normal chat composer for it. */
 
-const EDITORS = '[placeholder],[data-placeholder],[aria-placeholder],[contenteditable=true],textarea,[role=textbox]';
+const EDITABLE = '[contenteditable=true],textarea,[role=textbox]';
+const EDITORS = '[placeholder],[data-placeholder],[aria-placeholder],' + EDITABLE;
+const CHAT_HOST = '[data-testid=composer-input]';
+const SEND = '[data-testid=composer-send-button]';
 const DIALOG = 'dialog,[role=dialog],[role=alertdialog],[aria-modal=true],[data-slot=dialog]';
 const BUTTONS = 'button,[role=button]';
 
@@ -41,9 +44,11 @@ function editors(): HTMLElement[] {
     visible(node) && !node.closest(".cma-panel,.cma-dialog"));
   const prompts = all.filter(node => ['placeholder', 'data-placeholder', 'aria-placeholder'].some(name =>
     /what do you want to work on/i.test(node.getAttribute(name) || '')));
-  const plausible = all.filter(node => prompts.includes(node) ||
-    node.matches('[contenteditable=true],textarea,[role=textbox]'));
-  return plausible.filter(node => !plausible.some(other => other !== node && node.contains(other)));
+  const plausible = all.filter(node => prompts.includes(node) || node.matches(EDITABLE));
+  const normalized = Array.from(new Set(plausible.map(node =>
+    node.closest<HTMLElement>(EDITABLE) || node)));
+  return normalized.filter(node =>
+    !normalized.some(other => other !== node && node.contains(other)));
 }
 
 function createButton(node: HTMLElement): boolean {
@@ -65,6 +70,7 @@ function actionRow(editor: HTMLElement, create: boolean, all: HTMLElement[]): Co
       card.id !== 'root'; depth++, card = card.parentElement) {
     if (!create && modal) return null;
     if (all.some(other => other !== editor && card!.contains(other))) break;
+    if (create && Array.from(card.querySelectorAll<HTMLElement>(SEND)).some(visible)) break;
     const rows = Array.from(card.children) as HTMLElement[];
     const footer = rows.reverse().find(row => {
       if (row.contains(editor) || !visible(row) || (row.textContent || '').length >= 400) {
@@ -95,12 +101,41 @@ export function chatEditor(): HTMLElement | null {
   if (creation) return null;
   const candidates = editors();
   if (candidates.some(editor => editor.closest(DIALOG))) return null;
-  return candidates.length === 1 ? candidates[0]! : null;
+  /* The remote composer already uses these vendor test IDs. Prefer that exact
+   * input over unrelated terminal, search, and source-code text editors. */
+  const dedicated = candidates.filter(editor => editor.closest(CHAT_HOST));
+  const chosen = dedicated.length ? dedicated : candidates;
+  return chosen.length === 1 ? chosen[0]! : null;
+}
+
+function sendFor(editor: HTMLElement): HTMLButtonElement | null {
+  const host = editor.closest(CHAT_HOST);
+  if (!host) return null;
+  let card = editor.parentElement;
+  for (let depth = 0; card && depth < 6 && card !== document.body &&
+      card.id !== "root"; depth++, card = card.parentElement) {
+    if (Array.from(card.querySelectorAll(CHAT_HOST)).some(other => other !== host)) {
+      return null;
+    }
+    const sends = Array.from(card.querySelectorAll<HTMLButtonElement>(SEND)).filter(visible);
+    if (sends.length > 1) return null;
+    if (sends.length === 1) return sends[0]!;
+  }
+  return null;
+}
+
+/** Mobile delivery must never pair a chat editor with another composer's Send. */
+export function chatControls(): { editor: HTMLElement; send: HTMLButtonElement } | null {
+  const editor = chatEditor();
+  const send = editor && sendFor(editor);
+  return editor && send ? { editor, send } : null;
 }
 
 export function chatFooter(): HTMLElement | null {
   const editor = chatEditor();
-  return editor ? actionRow(editor, false, editors())?.footer || null : null;
+  if (!editor) return null;
+  const send = sendFor(editor);
+  return send?.parentElement || actionRow(editor, false, editors())?.footer || null;
 }
 
 export function inCreationDialog(node: HTMLElement, creation: ComposerAnchor | null): boolean {

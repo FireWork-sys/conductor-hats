@@ -53,6 +53,7 @@ function setup(session) {
 function state(session = claude, agent = "claude") {
   return {
     chatId: session,
+    workspaceId: workspace,
     scope: "workspace",
     target: { kind: "workspace", path: "/tmp/ws", name: "ws" },
     providers: ["claude", "codex"].map(name => ({
@@ -82,11 +83,21 @@ test("a changed or unknown tab cannot use stale state or change a workspace", as
   assert.ok(!commands.some(command => /\/bin\/hats" (?:pin|unpin|use) /.test(command)));
 });
 
-test("the new workspace composer still records its own choice", async () => {
+test("the new workspace composer records a choice without a repository path", async () => {
   const commands = setup(claude);
-  const composer = { ...state(), scope: "repository", chatId: "" };
-  await applyAccount(composer, "codex", "work2");
-  assert.ok(commands.some(command => command.endsWith("next work2 codex")));
+  install(composer(true, { role: "dialog" }).card);
+  invalidate();
+  window.__CONDUCTOR_DESKTOP_INTERNALS__.invoke = async (_name, args) => {
+    commands.push(args.command);
+    return { code: 0, stdout: args.command.includes('/bin/hats" json ')
+      ? JSON.stringify(state()) : "" };
+  };
+  const selected = await loadState(true, "repository");
+  assert.deepEqual(selected.target, { kind: "repository", name: "", path: "/" });
+  await applyAccount(selected, "codex", "work2");
+  install(composer(false).card);
+  await assert.rejects(applyAccount(selected, "codex", "work2"));
+  assert.equal(commands.filter(command => command.endsWith("next work2 codex")).length, 1);
 });
 
 /** Exercise real renderer state resolution with a fake native bridge. */
@@ -109,6 +120,7 @@ test("a verified chat owner can select only its own provider", async () => {
   const selected = await loadState(true);
   assert.equal(selected.chatId, claude);
   assert.equal(selected.target.path, "/tmp/ws");
+  assert.equal(selected.workspaceId, workspace);
   await applyAccount(selected, "claude", "work2");
   assert.ok(commands.some(command => command.endsWith("pin work2 claude " + claude)));
 });
@@ -133,7 +145,7 @@ test("an unknown workspace never falls back to another visible workspace name", 
   assert.ok(!commands.some(command => /\/bin\/hats" (?:workspaces|repos)\s*$/.test(command)));
 });
 
-const { registerRouteTests } = await import("./panel-anchors.test.mjs");
+const { registerRouteTests, composer, install } = await import("./panel-anchors.test.mjs");
 const routeBundle = await build({
   entryPoints: ["src/panel/route.ts"],
   bundle: true,
@@ -144,3 +156,11 @@ const routeBundle = await build({
 const { fromToolbar } = await import(
   "data:text/javascript;base64," + Buffer.from(routeBundle.outputFiles[0].text).toString("base64"));
 registerRouteTests(fromToolbar);
+
+test("the same chat ID on a different workspace cannot reuse stale account state", async () => {
+  const commands = setup(claude);
+  self.__TSR_ROUTER__.state.matches[0].params.localWorkspaceId = "44444444-4444-4444-4444-444444444444";
+  await assert.rejects(applyAccount(state(), "claude", "work2"));
+  await assert.rejects(applyToWorkspace(state(), "claude", "work2"));
+  assert.ok(!commands.some(command => /\/bin\/hats" (?:pin|unpin|use) /.test(command)));
+});

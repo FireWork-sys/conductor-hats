@@ -139,6 +139,67 @@ console.log(
         view.textContent.includes("Open a workspace");
     }, 10000, "signed-out mobile access view missing");
     assertHealthy();
+    mobile.click();
+    /* Exercise the production bundle with both authenticated-layout shapes in
+     * the real Electron DOM, without authenticating or writing agent data. */
+    const fixture = document.createElement("section");
+    fixture.style.cssText = "position:fixed;left:25%;right:25%;bottom:80px;z-index:10000;background:Canvas;color:CanvasText;padding:12px";
+    const composer = (create) => {
+      const card = document.createElement("div");
+      if (create) card.setAttribute("role", "dialog");
+      const host = document.createElement("div");
+      host.setAttribute("data-testid", "composer-input");
+      const editor = document.createElement("div");
+      editor.contentEditable = "true";
+      editor.setAttribute("data-placeholder", "What do you want to work on?");
+      editor.style.minHeight = "28px";
+      host.appendChild(editor);
+      const footer = document.createElement("div");
+      footer.style.cssText = "display:flex;align-items:center;gap:4px";
+      const model = document.createElement("button");
+      model.textContent = "Model";
+      const action = document.createElement("button");
+      action.textContent = create ? "Create" : "Send";
+      if (!create) action.setAttribute("data-testid", "composer-send-button");
+      footer.append(model, action);
+      card.append(host, footer);
+      return { card, footer };
+    };
+    const normal = composer(false);
+    const terminal = document.createElement("textarea");
+    fixture.append(normal.card, terminal);
+    document.body.appendChild(fixture);
+    try {
+      await until(() => {
+        const button = document.getElementById("cma-toolbar-btn");
+        return normal.footer.contains(button) && usable(button) &&
+          !document.getElementById("cma-chip");
+      }, 10000, "normal chat composer lost its account control");
+      await stage("chat-layout-ok");
+      const creation = composer(true);
+      fixture.appendChild(creation.card);
+      const chip = await until(() => {
+        const node = document.getElementById("cma-chip");
+        return creation.footer.contains(node) && usable(node) && node;
+      }, 10000, "creation composer account chip is missing");
+      chip.click();
+      await until(() => {
+        const view = document.querySelector(".cma-panel");
+        return view && /New workspace/.test(view.textContent || "") &&
+          view.querySelectorAll("button.cma-card").length >= 3;
+      }, 10000, "creation preference did not load");
+      chip.click();
+      creation.card.remove();
+      await until(() => {
+        const button = document.getElementById("cma-toolbar-btn");
+        return normal.footer.contains(button) && usable(button) &&
+          !document.getElementById("cma-chip");
+      }, 10000, "closing creation composer did not restore chat control");
+      await stage("creation-layout-ok");
+    } finally {
+      fixture.remove();
+    }
+    await until(findTrigger, 15000, "account controls did not recover after fixture removal");
     if (mode === "isolated") {
       const signup = await until(() => {
         assertHealthy();

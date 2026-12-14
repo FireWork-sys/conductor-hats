@@ -255,10 +255,11 @@ pub fn print_workspace(chat: &str) -> Result<(), String> {
         "select w.hats_path from hats_sessions s join hats_paths w on w.hats_id = s.hats_workspace_id \
          where s.id = '{chat}' or s.claude_session_id = '{chat}'"
     );
-    if let Some(path) = crate::places::rows(&sql)
+    let paths: Vec<_> = crate::places::rows(&sql)
         .into_iter()
-        .find(|p| !p.is_empty())
-    {
+        .filter(|p| !p.is_empty())
+        .collect();
+    if let [path] = paths.as_slice() {
         println!("{path}");
     }
     Ok(())
