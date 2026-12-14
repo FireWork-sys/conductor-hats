@@ -8,6 +8,12 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+- Prefer the vendor's dedicated chat input and local Send control over terminal
+  and source editors; keep mobile delivery tied to the same mounted composer.
+- Keep the new-workspace preference usable for projects without a single repo
+  path. Reject stale workspace identities and ambiguous session ownership.
+- Exercise normal and creation composer layouts in the actual Electron renderer.
+
 - Recover account controls after attribute-only layout changes and fall back
   to a visible, non-draggable toolbar when the vendor row clips its buttons.
   Exercise viewport visibility, hit testing and control recovery in CI.

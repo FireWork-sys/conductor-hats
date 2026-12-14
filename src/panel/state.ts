@@ -1,6 +1,7 @@
 /** Everything the panel knows, read from hats and cached briefly. */
 
 import { acct, q } from "./cli.js";
+import { creationComposer } from "./anchors.js";
 import { currentTarget, note } from "./place.js";
 import { fromToolbar } from "./route.js";
 import type { PanelState, Prefer } from "./types.js";
@@ -54,6 +55,7 @@ export function loadState(fresh?: boolean, prefer: Prefer = "workspace"): Promis
         st.target = placed.target;
         st.scope = prefer;
         st.chatId = placed.chat;
+        st.workspaceId = placed.workspaceId;
         return st;
       })
     )
@@ -89,9 +91,14 @@ function sessionOf(state: PanelState, agent: string): string {
 /** An Electron toolbar action must have one live tab and its own provider. */
 export function canChoose(state: PanelState, agent: string): boolean {
   if (state.target.kind === "none") return false;
-  if (state.scope === "repository") return true;
+  if (state.scope === "repository") {
+    return !window.__CONDUCTOR_DESKTOP_INTERNALS__ ||
+      (state.target.kind === "repository" && !!creationComposer());
+  }
   if (window.__CONDUCTOR_DESKTOP_INTERNALS__) {
-    return !!state.chatId && fromToolbar().session === state.chatId &&
+    const current = fromToolbar();
+    return !!state.chatId && !!state.workspaceId &&
+      current.session === state.chatId && current.workspace === state.workspaceId &&
       !!sessionOf(state, agent) && state.providers.filter(p => p.session).length === 1;
   }
   return !state.chatId || !!sessionOf(state, agent);

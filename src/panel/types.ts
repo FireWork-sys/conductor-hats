@@ -34,6 +34,7 @@ export type Prefer = "workspace" | "repository";
 export interface Placed {
   target: Target;
   chat: string;
+  workspaceId?: string;
 }
 
 export interface PanelState {
@@ -49,4 +50,6 @@ export interface PanelState {
   /** Conductor's id for the chat the toolbar is mounted in, read from the window
    * rather than deduced. Empty from the composer, which has no chat. */
   chatId: string;
+  /** The exact workspace identity that was verified with the chat. */
+  workspaceId?: string;
 }

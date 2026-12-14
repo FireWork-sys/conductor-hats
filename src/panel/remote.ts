@@ -8,6 +8,7 @@
  */
 
 import { acct, log, q } from "./cli.js";
+import { chatControls, creationComposer, visibleDialog } from "./anchors.js";
 import { applyControl, controlCommand, type Control } from "./controls.js";
 import { fromToolbar } from "./route.js";
 import { projectWorkspacePath } from "./router.js";
@@ -41,6 +42,7 @@ function parts(): {
   editor: HTMLElement;
   send: HTMLButtonElement;
 } | null {
+  if (window.__CONDUCTOR_DESKTOP_INTERNALS__) return chatControls();
   const host = document.querySelector<HTMLElement>('[data-testid="composer-input"]');
   const editor = host?.querySelector<HTMLElement>('[contenteditable="true"]');
   const send = document.querySelector<HTMLButtonElement>('[data-testid="composer-send-button"]');
@@ -141,11 +143,15 @@ async function openQueuedChat(
   scopeWorkspace: string | null
 ): Promise<void> {
   if (!scopeWorkspace || Date.now() < navigatingUntil || (ui && !empty(ui.editor))) return;
+  if (window.__CONDUCTOR_DESKTOP_INTERNALS__ && (creationComposer() || visibleDialog())) return;
   const route = JSON.parse(
     await acct("remote next " + q(scopeWorkspace))
   ) as RemoteRoute | null;
   const current = fromToolbar();
   if (!route || current.workspace !== scopeWorkspace || route.session === current.session) return;
+  const live = parts();
+  if (live && !empty(live.editor)) return;
+  if (window.__CONDUCTOR_DESKTOP_INTERNALS__ && (creationComposer() || visibleDialog())) return;
   if (!route.repository_id || !route.workspace_id) {
     blockedUntil = Date.now() + 5000;
     return;
@@ -187,6 +193,7 @@ async function confirm(item: Claim): Promise<void> {
 /** Resolves true when something was delivered, so the caller can drain the rest. */
 async function deliver(): Promise<boolean> {
   if (busy || Date.now() < blockedUntil) return false;
+  if (window.__CONDUCTOR_DESKTOP_INTERNALS__ && (creationComposer() || visibleDialog())) return false;
   const where = fromToolbar();
   const ui = parts();
   if ((ui && !empty(ui.editor)) || Date.now() < navigatingUntil) return false;
@@ -204,6 +211,13 @@ async function deliver(): Promise<boolean> {
       create: CreateClaim | null;
       message: Claim | null;
     };
+    const active = fromToolbar();
+    if (active.workspace !== where.workspace || active.session !== where.session) {
+      if (taken.control) await controlCommand("release", taken.control);
+      if (taken.create) await createCommand("release", taken.create);
+      if (taken.message) await release(taken.message);
+      return false;
+    }
     if (taken.control) {
       if (await applyControl(taken.control)) return true;
       await controlCommand("release", taken.control);
@@ -229,9 +243,18 @@ async function deliver(): Promise<boolean> {
     }
 
     const inserted = insert(live.editor, item.message);
-    const ready = inserted && await waitFor(() => !live.send.disabled, 1500);
-    if (!ready || fromToolbar().session !== item.session) {
-      if (!empty(live.editor)) document.execCommand("undo");
+    const ready = inserted && await waitFor(() => live.send.isConnected && !live.send.disabled, 1500);
+    const after = fromToolbar();
+    const mounted = parts();
+    const same = after.session === item.session && after.workspace === where.workspace &&
+      mounted?.editor === live.editor && mounted.send === live.send && live.editor.isConnected;
+    const unchanged = (live.editor.innerText || live.editor.textContent || "").trim() ===
+      item.message.trim();
+    if (!ready || !same || !unchanged) {
+      /* Undo only our own unmodified insertion in the still-active editor. */
+      if (inserted && same && unchanged && document.activeElement === live.editor) {
+        document.execCommand("undo");
+      }
       await release(item);
       blockedUntil = Date.now() + 5000;
       return false;

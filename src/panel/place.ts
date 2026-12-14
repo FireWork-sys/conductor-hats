@@ -1,6 +1,7 @@
 /** Which workspace, repository or chat the window is showing. */
 
 import { acct, q } from "./cli.js";
+import { creationComposer } from "./anchors.js";
 import { fromToolbar, workspaceId } from "./route.js";
 import { fromRouter } from "./router.js";
 import type { Scan } from "./route.js";
@@ -100,6 +101,14 @@ export function note(line: string): void {
 }
 
 export function currentTarget(prefer: Prefer): Promise<Placed> {
+  /* Electron projects may have several repositories and no single repo path.
+   * The creation preference is global to new workspaces in this data scope. */
+  if (prefer === "repository" && window.__CONDUCTOR_DESKTOP_INTERNALS__) {
+    const target: Target = creationComposer()
+      ? { kind: "repository", name: "", path: "/" }
+      : { kind: "none", name: "", path: "" };
+    return Promise.resolve({ target, chat: "" });
+  }
   const routed = prefer === "workspace" ? fromRouter() : { workspace: null, session: null };
   const anchored = prefer === "workspace" ? fromToolbar() : null;
   const electron = prefer === "workspace" && !!window.__CONDUCTOR_DESKTOP_INTERNALS__;
@@ -136,7 +145,7 @@ export function currentTarget(prefer: Prefer): Promise<Placed> {
       const owner = chat ? await byChat(chat) : null;
       const verified = !!owner && owner.path === found.path;
       note("target by id: workspace " + found.name + " chatOwnerVerified=" + verified);
-      return { target: found, chat: verified ? chat : "" };
+      return { target: found, chat: verified ? chat : "", workspaceId: id || "" };
     }
     if (found) {
       note("target by id: " + found.kind + " " + found.name);

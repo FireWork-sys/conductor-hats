@@ -106,7 +106,7 @@ export function footText(state: PanelState): string {
     return "Select a supported chat tab before changing its account.";
   }
   if (state.scope === "repository") {
-    return "Applies to the workspace you create next, and to that one alone.";
+    return "Applies to new workspaces created after this choice, until you choose another. Existing workspaces keep their accounts.";
   }
   if (openChat(state)) {
     return "Applies to this chat alone, from your next message. The conversation carries over.";

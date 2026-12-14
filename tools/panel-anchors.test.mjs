@@ -1,7 +1,7 @@
 /** Exercise the shared-placeholder regression without vendor credentials. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chatEditor, chatFooter, creationComposer, inCreationDialog, reachable } from '../src/panel/anchors.ts';
+import { chatEditor, chatFooter, chatControls, creationComposer, inCreationDialog, reachable } from '../src/panel/anchors.ts';
 
 class Element {
   constructor(tag = 'div', attrs = {}, text = '') {
@@ -50,7 +50,7 @@ class Element {
 }
 
 const prompt = 'What do you want to work on?';
-function composer(create, attrs = {}, placeholder = 'data-placeholder') {
+export function composer(create, attrs = {}, placeholder = 'data-placeholder') {
   const editor = new Element('div', { [placeholder]: prompt, contenteditable: 'true' });
   const footer = new Element().add(new Element('button', {}, 'Model'),
     new Element('button', {}, create ? 'Create \u21b5' : 'Send'));
@@ -58,13 +58,14 @@ function composer(create, attrs = {}, placeholder = 'data-placeholder') {
   return { card, editor, footer };
 }
 
-function install(...cards) {
+export function install(...cards) {
   const sidebar = new Element('nav').add(new Element('button', {}, 'Create'));
   const root = new Element('div', { id: 'root' }).add(sidebar, ...cards);
   const body = new Element('body').add(root);
   globalThis.document = {
     body,
     querySelectorAll: selector => body.querySelectorAll(selector),
+    querySelector: selector => body.querySelectorAll(selector)[0] || null,
     getElementById: id => id === "root" ? root : null,
   };
 }
@@ -268,4 +269,26 @@ test("trigger hit test rejects invisible and obstructed controls", () => {
   bounds = { left: 12, top: 12, right: 72, bottom: 40 };
   opacity = "0";
   assert.equal(reachable(node), false);
+});
+
+test("dedicated composer wins over terminal and source editors", () => {
+  const chat = composer(false);
+  chat.editor.parentElement.attrs["data-testid"] = "composer-input";
+  chat.footer.children[1].attrs["data-testid"] = "composer-send-button";
+  install(chat.card, new Element("textarea"), new Element("div", { contenteditable: "true" }));
+  assert.equal(chatEditor(), chat.editor);
+  assert.equal(chatFooter(), chat.footer);
+  assert.equal(chatControls()?.send, chat.footer.children[1]);
+});
+
+test("two dedicated composers refuse to guess a send target", () => {
+  const one = composer(false);
+  const two = composer(false);
+  for (const chat of [one, two]) {
+    chat.editor.parentElement.attrs["data-testid"] = "composer-input";
+    chat.footer.children[1].attrs["data-testid"] = "composer-send-button";
+  }
+  install(one.card, two.card);
+  assert.equal(chatEditor(), null);
+  assert.equal(chatControls(), null);
 });
