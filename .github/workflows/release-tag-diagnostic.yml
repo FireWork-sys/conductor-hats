@@ -1,0 +1,27 @@
+name: Release tag preparation diagnostic
+
+on:
+  push:
+    branches: [diagnostic/release-tag-prepare]
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Test tag preparation
+        run: bash tools/release-version-test.sh
+      - name: Prepare the requested beta
+        run: |
+          test "$(bash tools/release-version.sh v0.8.1-beta --prepare)" = prerelease
+          test "$(bash tools/release-version.sh v0.8.1-beta --prepare)" = prerelease
+          export CARGO_MANIFEST_DIR="$GITHUB_WORKSPACE"
+          rustc --edition=2021 --test tests/hygiene.rs -o "$RUNNER_TEMP/hats-hygiene"
+          "$RUNNER_TEMP/hats-hygiene"
+          cargo metadata --no-deps --locked --format-version 1 | jq -e '.packages[] | select(.name == "hats" and .version == "0.8.1-beta") | .version'
