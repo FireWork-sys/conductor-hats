@@ -147,6 +147,7 @@ fn even_forced_restart_refuses_a_checkout_with_multiple_workspace_owners() {
         .expect("sqlite3");
     assert!(out.status.success());
     f.workspace = checkout;
-    f.run(&["restart", "claude", "chat-123", "--force"]).failed();
+    f.run(&["restart", "claude", "chat-123", "--force"])
+        .failed();
     assert!(!f.sandbox.exists("kill-log"));
 }
