@@ -5,6 +5,12 @@ use std::process::Command;
 
 use crate::{id, paths};
 
+/// These describe only the direct process exec'd by the router. A child can
+/// inherit the environment, but cannot inherit the original PID.
+pub(crate) const ROUTED_PID: &str = "CONDUCTOR_HATS_PID";
+pub(crate) const ROUTED_SESSION: &str = "CONDUCTOR_HATS_SESSION";
+pub(crate) const ROUTED_WORKSPACE: &str = "CONDUCTOR_HATS_WORKSPACE";
+
 pub(crate) struct Running {
     pub(crate) pid: String,
     pub(crate) session: String,
@@ -53,7 +59,10 @@ fn parse(agent: &str, line: &str) -> Option<Running> {
     let fields = assignments(rest);
     let command = rest[..fields.first()?.0].trim_end();
     let exe = command.split(" --").next()?.trim_end();
-    if !exe.ends_with(&format!("/{agent}")) {
+    if exe != agent
+        && !exe.ends_with(&format!("/{agent}"))
+        && command.split_whitespace().next() != Some(agent)
+    {
         return None;
     }
     if value(rest, &fields, "CONDUCTOR_ACCOUNTS_ROUTING")? != agent {
@@ -64,10 +73,27 @@ fn parse(agent: &str, line: &str) -> Option<Running> {
             return None;
         }
     }
-    let args: Vec<String> = command.split_whitespace().map(str::to_string).collect();
-    let session = paths::session_id(&args)?;
-    let workspace = value(rest, &fields, "CONDUCTOR_WORKSPACE_PATH")?;
-    if !Path::new(workspace).is_absolute() {
+    let tagged = fields.iter().any(|(_, key, _)| {
+        matches!(*key, ROUTED_PID | ROUTED_SESSION | ROUTED_WORKSPACE)
+    });
+    let (session, workspace) = if tagged {
+        if value(rest, &fields, ROUTED_PID)? != pid {
+            return None;
+        }
+        (
+            id::session(value(rest, &fields, ROUTED_SESSION)?)?.to_string(),
+            value(rest, &fields, ROUTED_WORKSPACE)?,
+        )
+    } else {
+        /* Old router processes have no PID stamp. Require the explicit
+         * session argument and a known workspace; do not guess from recency. */
+        let args: Vec<String> = command.split_whitespace().map(str::to_string).collect();
+        (
+            paths::session_id(&args)?,
+            value(rest, &fields, "CONDUCTOR_WORKSPACE_PATH")?,
+        )
+    };
+    if !Path::new(workspace).is_absolute() || Path::new(workspace) == Path::new("/") {
         return None;
     }
     let config = value(rest, &fields, paths::env_var_for(agent)).unwrap_or("");
@@ -95,6 +121,7 @@ pub(crate) fn scan(agent: &str) -> Vec<Running> {
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|line| parse(agent, line))
+        .filter(|run| crate::profile::configured_name(agent, Path::new(&run.config)).is_some())
         .filter_map(|mut run| {
             let workspace = crate::workspace_schema::route_root(Path::new(&run.workspace)).ok()?;
             run.workspace = workspace.to_string_lossy().into_owned();
@@ -117,6 +144,29 @@ mod tests {
         assert_eq!(run.session, "chat-123");
         assert_eq!(run.config, "/Users/you/My Accounts/claude/work");
         assert_eq!(run.workspace, "/Users/you/My Projects/one");
+    }
+
+    #[test]
+    fn accepts_bare_agent_names_from_older_routers() {
+        let line = "123 claude --resume chat-123 CONDUCTOR_ACCOUNTS_ROUTING=claude \
+                    CLAUDE_CONFIG_DIR=/tmp/accounts/claude/work \
+                    CONDUCTOR_WORKSPACE_PATH=/tmp/workspace";
+        assert_eq!(parse("claude", line).unwrap().session, "chat-123");
+    }
+
+    #[test]
+    fn direct_router_metadata_survives_a_rewritten_process_title() {
+        let line = "123 claude CONDUCTOR_ACCOUNTS_ROUTING=claude \
+                    CLAUDE_CONFIG_DIR=/tmp/My Accounts/claude/work \
+                    CONDUCTOR_HATS_PID=123 CONDUCTOR_HATS_SESSION=chat-123 \
+                    CONDUCTOR_HATS_WORKSPACE=/tmp/My Workspace";
+        let run = parse("claude", line).unwrap();
+        assert_eq!(run.session, "chat-123");
+        assert_eq!(run.workspace, "/tmp/My Workspace");
+        assert!(parse("claude", &line.replacen("123 claude", "124 claude", 1)).is_none());
+        assert!(parse("claude", &line.replace("CONDUCTOR_HATS_PID=123", "")).is_none());
+        assert!(parse("claude", &format!("{line} CONDUCTOR_HATS_PID=123")).is_none());
+        assert!(parse("codex", line).is_none());
     }
 
     #[test]

@@ -281,3 +281,7 @@ or modify any existing profile settings or credentials.
 ### Pinning a tab in a multi-tab workspace
 
 A workspace terminal is shared by all chat tabs. `hats pin <profile>` defaults to Claude; `hats pin <profile> codex` selects Codex. If exactly one open tab of that provider belongs to the workspace, Hats resolves its agent session ID even if the saved active pointer names a different provider. If several tabs of the requested provider exist, use `hats chats --json` and `hats pin <profile> <agent> <session>` to name the intended tab. The visible Electron panel instead requires the current tab identity. Explicit UI session IDs are mapped to their resumed agent IDs; known provider mismatches are refused. The stock and isolated data scopes keep separate pins.
+
+### Live Electron agent discovery
+
+New router launches carry a provider-specific session, workspace and original process ID. The direct agent can be identified even when its displayed command line has lost the original session arguments. Descendants with inherited metadata are not eligible. A pin is a future routing choice, not proof that a running agent restarted. Older undetected processes cannot be safely signalled; no account switch is reported as confirmed in that case. Automatic restarts still require one live idle-state record. The native `CONDUCTOR_DB_PATH` is recognized alongside `CONDUCTOR_DB`; conflicting database locations are refused.

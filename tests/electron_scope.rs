@@ -147,3 +147,27 @@ fn isolated_database_aliases_never_resolve_stock_workspaces() {
         .ok()
         .says("development");
 }
+
+#[test]
+fn electron_native_db_path_is_scoped_and_conflicting_paths_fail_closed() {
+    let s = Sandbox::new();
+    let prod = database(&s, "com.conductor.app", "production");
+    let dev = database(&s, "com.conductor.app.hats", "development");
+    let selected = [("CONDUCTOR_DB_PATH", dev.to_str().unwrap())];
+    s.hats_env(&["workspaces"], &selected)
+        .ok()
+        .says("development")
+        .silent_about("production");
+    let conflicting = [selected[0], ("CONDUCTOR_DB", prod.to_str().unwrap())];
+    assert!(s
+        .hats_env(&["workspaces"], &conflicting)
+        .ok()
+        .stdout
+        .is_empty());
+    let conflicting = [selected[0], ("CONDUCTOR_APP_IDENTIFIER", "com.conductor.app")];
+    assert!(s
+        .hats_env(&["workspaces"], &conflicting)
+        .ok()
+        .stdout
+        .is_empty());
+}

@@ -17,9 +17,13 @@ use std::process::Command;
 
 use crate::devapp;
 
-const LEAKED: [&str; 20] = [
+const LEAKED: [&str; 26] = [
     "CONDUCTOR_ACCOUNTS_ROUTING",
     "CONDUCTOR_ACCOUNTS_DEPTH",
+    crate::process_scan::ROUTED_PID,
+    crate::process_scan::ROUTED_SESSION,
+    crate::process_scan::ROUTED_WORKSPACE,
+    "CONDUCTOR_CWD",
     "CONDUCTOR_WORKSPACE_PATH",
     "CONDUCTOR_ROOT_PATH",
     "CONDUCTOR_ACCOUNT",
@@ -36,6 +40,8 @@ const LEAKED: [&str; 20] = [
     "CONDUCTOR_APP_LOCALE",
     "CONDUCTOR_KNOWN_LOG_STRINGS_PATH",
     "CONDUCTOR_AGENT_BIN_DIR",
+    "CONDUCTOR_AGENT_BINARIES_DIR",
+    "CONDUCTOR_DB_PATH",
     "CONDUCTOR_DB",
     "CONDUCTOR_HATS_SHARED_DATA",
 ];

@@ -6,7 +6,8 @@ use crate::{profile, respawn};
 
 pub fn run(agent: &str, session: &str, dir: &Path, force: bool) -> Result<(), String> {
     let ids = respawn::ids(session);
-    let here = dir.to_string_lossy();
+    let workspace = crate::workspace_schema::route_root(dir)?;
+    let here = workspace.to_string_lossy();
     let mut pids = Vec::new();
     for run in respawn::scan(agent) {
         if !ids.contains(&run.session) || !respawn::same(&run.workspace, &here) {

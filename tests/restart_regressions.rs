@@ -100,3 +100,73 @@ fn a_restart_does_not_target_another_workspace() {
         .failed();
     assert!(!f.sandbox.exists("kill-log"));
 }
+
+#[test]
+fn an_undetected_agent_does_not_claim_the_account_switched() {
+    let mut f = Fixture::new("idle");
+    f.sandbox
+        .route("claude", "workspace with spaces", &["--session-id=chat-123"]);
+    std::fs::create_dir_all(f.sandbox.accounts().join("sessions/claude/started")).unwrap();
+    std::fs::write(
+        f.sandbox.accounts().join("sessions/claude/started/chat-123"),
+        "personal\n",
+    )
+    .unwrap();
+    f.line.clear();
+    f.run(&["pin", "work", "claude", "chat-123"])
+        .ok()
+        .says("No restart was confirmed");
+    assert!(!f.sandbox.exists("kill-log"));
+}
+
+/// A real hosted macOS process, launched through the packaged router. Its
+/// displayed title no longer contains the session arguments; the PID-bound
+/// metadata must survive exec. Only the fixture kill recorder receives a PID.
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_discovers_the_direct_routed_process_after_exec() {
+    use std::process::{Child, Stdio};
+    use std::time::{Duration, Instant};
+
+    struct Guard(Child);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    let f = Fixture::new("idle");
+    std::fs::write(f.sandbox.path("fixture-bin/ps"), "#!/bin/sh\nexec /bin/ps \"$@\"\n")
+        .unwrap();
+    let stub = f.sandbox.path("stub-claude");
+    std::fs::write(&stub, "#!/bin/bash\nexec -a claude /bin/sleep 60\n").unwrap();
+    let child = f
+        .sandbox
+        .router("claude", "workspace with spaces")
+        .env("CONDUCTOR_DB", &f.database)
+        .env("CLAUDE_CONFIG_DIR", f.sandbox.accounts().join("claude/personal"))
+        .args(["--session-id", "chat-123"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut guard = Guard(child);
+    let pid = guard.0.id();
+    let start = Instant::now();
+    let expected = format!("-TERM {pid}");
+    loop {
+        assert!(guard.0.try_wait().unwrap().is_none(), "test agent exited");
+        let run = f.run(&["restart", "claude", "chat-123"]);
+        if run.status == 0 {
+            assert_eq!(f.sandbox.read("kill-log").trim(), expected);
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(15),
+            "real routed process was not discovered: {}",
+            run.stderr
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}

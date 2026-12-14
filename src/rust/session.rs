@@ -206,10 +206,15 @@ pub fn pin(name: &str, agent: &str, session: &str) -> Result<(), String> {
             println!("It moves to '{name}' as soon as the current reply finishes.")
         }
         Outcome::UnknownState => println!(
-            "Account selected, but Conductor's idle state is unavailable. Use 'hats restart {agent} {session} --force' only after confirming the chat is idle."
+            "Account selected, but Conductor's idle state is unavailable. Once the chat is idle, use 'hats restart {agent} {session}' to retry safely."
         ),
         Outcome::Failed => println!("Account selected, but the agent restart could not be scheduled or signalled. Reopen the chat or use hats restart."),
-        Outcome::AlreadyThere | Outcome::NotRunning => {}
+        Outcome::NotRunning => {
+            if started(agent, session).is_some_and(|previous| previous != name) {
+                println!("Pin saved for the next launch, but the existing agent could not be identified. No restart was confirmed.");
+            }
+        }
+        Outcome::AlreadyThere => {}
     }
     Ok(())
 }

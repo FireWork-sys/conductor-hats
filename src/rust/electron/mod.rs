@@ -27,6 +27,7 @@ pub use bundle::{build, rebuild};
 pub(crate) use bundle::{ensure_stopped, stage_copy};
 pub(crate) use data_path::readable as readable_database;
 pub(crate) use mode::{current_mode, select_mode, DataMode};
+pub(crate) use scope::configured_database;
 pub use scope::{copy_database, isolated_scope, native_identifier, scoped_identifier};
 pub(crate) use scripts::patch_scripts;
 

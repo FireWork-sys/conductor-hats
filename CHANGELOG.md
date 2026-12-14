@@ -8,6 +8,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+- Bind live routed-agent discovery to the direct process ID, workspace and
+  session; handle bare agent titles, preserve idle restart guards and report
+  unconfirmed switches. Recognize Electron's native database path variable.
 - Resolve provider-specific tabs in shared workspace terminals, reject ambiguous
   same-provider tabs and cross-provider IDs, and recheck the visible Electron
   tab before account selection. Never infer Codex sessions from Claude logs.

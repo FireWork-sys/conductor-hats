@@ -14,9 +14,20 @@ pub fn native_identifier() -> Option<&'static str> {
     }
 }
 
+/// The Electron native runner exports CONDUCTOR_DB_PATH, while Hats has
+/// historically supported CONDUCTOR_DB. Contradictory sources are not safe.
+pub(crate) fn configured_database() -> Result<Option<PathBuf>, ()> {
+    let explicit = std::env::var_os("CONDUCTOR_DB").map(PathBuf::from);
+    let vendor = std::env::var_os("CONDUCTOR_DB_PATH").map(PathBuf::from);
+    if matches!((&explicit, &vendor), (Some(a), Some(b)) if a != b) {
+        return Err(());
+    }
+    Ok(explicit.or(vendor))
+}
+
 pub fn scoped_identifier() -> Option<&'static str> {
     native_identifier().or_else(|| {
-        let db = std::env::var_os("CONDUCTOR_DB").map(PathBuf::from);
+        let db = configured_database().ok()?;
         let dir = std::env::var_os("CONDUCTOR_APP_DATA_DIR").map(PathBuf::from);
         [identity::COPY_ID, "com.conductor.app"]
             .into_iter()

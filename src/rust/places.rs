@@ -24,7 +24,9 @@ fn is_id(id: &str) -> bool {
 }
 
 pub(crate) fn databases() -> Vec<PathBuf> {
-    let configured = std::env::var_os("CONDUCTOR_DB").map(PathBuf::from);
+    let Ok(configured) = crate::electron::configured_database() else {
+        return Vec::new();
+    };
     let own = crate::electron::copy_database();
     if matches!((&configured, &own), (Some(a), Some(b)) if a != b) {
         return Vec::new();

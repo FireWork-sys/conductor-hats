@@ -54,11 +54,14 @@ pub fn run(agent: &str, args: Vec<String>) -> ! {
         });
         let profile = resolve::decide(agent, &dir, session.as_deref(), env_bound);
         let binary = resolve::agent_binary(agent);
-        (profile, binary, session)
+        let workspace = crate::workspace_schema::route_root(&dir)
+            .ok()
+            .filter(|path| path.is_absolute() && path != std::path::Path::new("/"));
+        (profile, binary, session, workspace)
     }))
-    .unwrap_or((None, None, None));
+    .unwrap_or((None, None, None, None));
 
-    let (profile, binary, session) = decision;
+    let (profile, binary, session, workspace) = decision;
 
     if let Some(profile) = profile {
         let dir = paths::profile_dir(agent, &profile);
@@ -85,11 +88,22 @@ pub fn run(agent: &str, args: Vec<String>) -> ! {
     }
 
     let binary = binary.unwrap_or_else(|| fallback_binary(agent));
-    let err = Command::new(&binary)
+    use crate::process_scan::{ROUTED_PID, ROUTED_SESSION, ROUTED_WORKSPACE};
+    let mut command = Command::new(&binary);
+    command
         .args(&args)
         .env(DEPTH, depth.to_string())
         .env(ROUTING, agent)
-        .exec();
+        .env_remove(ROUTED_PID)
+        .env_remove(ROUTED_SESSION)
+        .env_remove(ROUTED_WORKSPACE);
+    if let (Some(session), Some(workspace)) = (&session, &workspace) {
+        command
+            .env(ROUTED_PID, std::process::id().to_string())
+            .env(ROUTED_SESSION, session)
+            .env(ROUTED_WORKSPACE, workspace);
+    }
+    let err = command.exec();
 
     if let Some(id) = session.as_deref() {
         crate::session::forget_started(agent, id);
