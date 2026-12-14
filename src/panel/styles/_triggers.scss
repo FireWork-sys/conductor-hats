@@ -40,6 +40,29 @@
   margin-right: 8px;
 }
 
+.cma-btn,
+.cma-chip,
+.cma-mobile-btn {
+  flex-shrink: 0;
+  -webkit-app-region: no-drag;
+}
+
+#cma-float {
+  display: flex;
+  align-items: center;
+  padding: 2px;
+  border: 1px solid var(--border, #9996);
+  border-radius: 8px;
+  background: var(--background, Canvas);
+  color: var(--foreground, CanvasText);
+  -webkit-app-region: no-drag;
+
+  .cma-btn,
+  .cma-mobile-btn {
+    color: var(--foreground, CanvasText);
+  }
+}
+
 /* The agent's mark in the toolbar, ahead of the account name. Sized to the text
  * beside it and inheriting its colour, so it reads as one control. */
 .cma-btn .cma-mark {

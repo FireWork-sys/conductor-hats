@@ -10,6 +10,7 @@
  */
 
 import { log } from "./cli.js";
+import { closePanel } from "./controller.js";
 import { invalidate, loadState } from "./state.js";
 import { fromToolbar } from "./route.js";
 import { startModelCatalogSync } from "./model_catalog.js";
@@ -95,6 +96,7 @@ function tick(): void {
     toolbarButton();
     mobileButton();
     composerChip();
+    if (panel && (!panel.anchor.isConnected || !panel.el.isConnected)) closePanel();
     chatChanged();
   } catch (e) {
     log("tick failed", e);
@@ -112,6 +114,9 @@ function boot(): void {
     if (++retries >= 12 || document.getElementById("cma-toolbar-btn") ||
         document.getElementById("cma-chip")) clearInterval(retry);
   }, 400);
+  /* Authentication, CSS transitions and hidden attributes can change a mounted
+   * layout without adding DOM children. Recover after those changes too. */
+  if (window.__CONDUCTOR_DESKTOP_INTERNALS__) setInterval(tick, 1500);
   startModelCatalogSync();
   startRemoteDelivery();
 

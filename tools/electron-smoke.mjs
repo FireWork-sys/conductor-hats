@@ -58,12 +58,32 @@ console.log(
     }
     assertHealthy();
     await stage("panel-loaded");
-    const trigger = await until(() => {
-      const node = document.getElementById("cma-toolbar-btn") ||
-        document.getElementById("cma-chip");
-      return node && !node.hidden && node.isConnected && node;
-    }, 30000, "account control not mounted");
-    trigger.click();
+    const usable = (node) => {
+      if (!node?.isConnected || node.hidden || !node.getClientRects().length) return false;
+      const rect = node.getBoundingClientRect();
+      const left = Math.max(0, rect.left);
+      const right = Math.min(window.innerWidth, rect.right);
+      const top = Math.max(0, rect.top);
+      const bottom = Math.min(window.innerHeight, rect.bottom);
+      if (right - left < 8 || bottom - top < 8) return false;
+      for (let parent = node; parent; parent = parent.parentElement) {
+        const style = getComputedStyle(parent);
+        if (style.visibility !== "visible" || style.display === "none" || Number(style.opacity) === 0) {
+          return false;
+        }
+      }
+      const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+      return !!hit && node.contains(hit);
+    };
+    const findTrigger = () => ["cma-toolbar-btn", "cma-chip"]
+      .map(id => document.getElementById(id)).find(usable);
+    const trigger = await until(findTrigger, 30000, "account control not visibly clickable");
+    await stage("trigger-visible");
+    trigger.remove();
+    const recovered = await until(findTrigger, 15000, "removed account control did not recover");
+    if (recovered === trigger) throw new Error("Hats Electron smoke: detached control reused");
+    await stage("trigger-recovered");
+    recovered.click();
     const panel = await until(() => {
       const node = document.querySelector(".cma-panel");
       return node && node.querySelectorAll("button.cma-card").length >= 3 &&
@@ -108,8 +128,10 @@ console.log(
     toggle("Turn routing on").click();
     await until(() => toggle("Turn routing off"), 15000, "routing was not re-enabled");
     await stage("routing-toggle-ok");
-    const mobile = await until(() => document.getElementById("cma-mobile-btn"),
-      10000, "mobile access control missing");
+    const mobile = await until(() => {
+      const node = document.getElementById("cma-mobile-btn");
+      return usable(node) && node;
+    }, 15000, "mobile access control not visibly clickable");
     mobile.click();
     await until(() => {
       const view = document.querySelector(".cma-panel");

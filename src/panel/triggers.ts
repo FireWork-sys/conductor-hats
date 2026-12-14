@@ -8,7 +8,7 @@
  */
 
 import { acct, message, q } from "./cli.js";
-import { chatFooter, creationComposer, inCreationDialog, visible } from "./anchors.js";
+import { chatFooter, creationComposer, inCreationDialog, reachable, visible, visibleDialog } from "./anchors.js";
 import { openOnPress } from "./controller.js";
 import { AGENT_ICON, cap, el, effective, primary } from "./dom.js";
 import { icon } from "./icons.js";
@@ -63,6 +63,7 @@ function floatingHost(): HTMLElement {
 }
 
 let missedToolbar = 0;
+let blockedHost: HTMLElement | null = null;
 let mobileStatusAt = 0;
 let mobileStatusReading = false;
 
@@ -99,9 +100,22 @@ export function toolbarButton(): void {
     }
   }
 
-  /* Left alone while it is still in the document and still in the right place.
-   * Re-reading the label here ran on every render pass Conductor made, which
-   * during a streaming chat is several a second, each one a process spawn. */
+  /* Keep the floating fallback stable when a vendor toolbar clips our controls.
+   * Do not move controls underneath an open modal or account panel. */
+  if (window.__CONDUCTOR_DESKTOP_INTERNALS__) {
+    const mobile = document.getElementById("cma-mobile-btn");
+    if (host.id !== "cma-float" && existing?.parentElement === host &&
+        !existing.hidden && !visibleDialog() && !document.querySelector(".cma-panel") &&
+        (!reachable(existing) || (mobile && mobile.parentElement === host && !reachable(mobile)))) {
+      blockedHost = host;
+    }
+    if (blockedHost && !blockedHost.isConnected) blockedHost = null;
+    if (host === blockedHost) {
+      host = floatingHost();
+      before = null;
+    }
+  }
+  /* Re-read only when the mount changes, not on every vendor render. */
   if (existing && existing.isConnected && existing.parentElement === host) return;
   if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
 
@@ -239,6 +253,7 @@ export function composerChip(): void {
   const chip = el("button", "cma-chip");
   chip.id = "cma-chip";
   chip.type = "button";
+  chip.setAttribute("aria-label", "New workspace account");
   chip.hidden = !window.__CONDUCTOR_DESKTOP_INTERNALS__;
   chip.appendChild(el("span", "cma-label", "Accounts"));
   chip.title = "Loading accounts for the new workspace";

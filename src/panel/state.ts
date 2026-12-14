@@ -136,6 +136,9 @@ export function applyAccount(
    * next on Personal put both on Personal. This is spent by the next workspace
    * that starts without an account of its own, and by nothing else. */
   if (state.scope === "repository") {
+    if (!canChoose(state, agent)) {
+      return Promise.reject(new Error("Open the intended New Workspace composer first."));
+    }
     return acct(`next ${profile} ${agent}`);
   }
 

@@ -39,7 +39,8 @@ export function mountFor(anchor: HTMLElement): HTMLElement {
       node.tagName === "DIALOG" ||
       role === "dialog" ||
       role === "alertdialog" ||
-      node.getAttribute("aria-modal") === "true"
+      node.getAttribute("aria-modal") === "true" ||
+      node.getAttribute("data-slot") === "dialog"
     ) {
       return node;
     }

@@ -8,6 +8,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+- Recover account controls after attribute-only layout changes and fall back
+  to a visible, non-draggable toolbar when the vendor row clips its buttons.
+  Exercise viewport visibility, hit testing and control recovery in CI.
+
 - Restore Electron account controls when the ordinary chat composer shares the
   creation dialog's placeholder. Anchor to the visible chat editor, show a
   recoverable Accounts control when state is unavailable, and keep ambiguous

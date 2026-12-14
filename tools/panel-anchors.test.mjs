@@ -1,7 +1,7 @@
 /** Exercise the shared-placeholder regression without vendor credentials. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chatEditor, chatFooter, creationComposer, inCreationDialog } from '../src/panel/anchors.ts';
+import { chatEditor, chatFooter, creationComposer, inCreationDialog, reachable } from '../src/panel/anchors.ts';
 
 class Element {
   constructor(tag = 'div', attrs = {}, text = '') {
@@ -241,3 +241,31 @@ export function registerRouteTests(fromToolbar) {
     assert.equal(fromToolbar().session, null);
   });
 }
+
+/** A DOM node can be mounted but obscured, clipped or transparent. */
+test("trigger hit test rejects invisible and obstructed controls", () => {
+  const node = new Element("button");
+  const child = new Element("span");
+  node.add(child);
+  let bounds = { left: 12, top: 12, right: 72, bottom: 40 };
+  let hit = child;
+  let opacity = "1";
+  node.getBoundingClientRect = () => bounds;
+  node.ownerDocument = {
+    defaultView: {
+      innerWidth: 100,
+      innerHeight: 100,
+      getComputedStyle: () => ({ visibility: "visible", display: "flex", opacity }),
+    },
+    elementFromPoint: () => hit,
+  };
+  assert.equal(reachable(node), true);
+  hit = new Element("div");
+  assert.equal(reachable(node), false);
+  hit = child;
+  bounds = { left: 95, top: 12, right: 155, bottom: 40 };
+  assert.equal(reachable(node), false);
+  bounds = { left: 12, top: 12, right: 72, bottom: 40 };
+  opacity = "0";
+  assert.equal(reachable(node), false);
+});
