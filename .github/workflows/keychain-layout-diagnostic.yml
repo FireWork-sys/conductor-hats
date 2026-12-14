@@ -5,12 +5,16 @@ on:
     branches: [diagnostic/electron-keychain]
   workflow_dispatch:
 
+concurrency:
+  group: electron-keychain-layout-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   inspect:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Inspect the pinned public vendor executable
@@ -19,17 +23,15 @@ jobs:
           SHA256: 84d33fa05c12a8cc12863eab7df6361b8b8b5ee1be89ccad53dfc77fdc2b9cca
         run: |
           set -euo pipefail
-          sw_vers
-          test "$(uname -m)" = arm64
+          uname -s
           curl --fail --location --retry 3 --max-time 300 "$ASSET" -o "$RUNNER_TEMP/conductor.tar.gz"
-          printf '%s  %s\n' "$SHA256" "$RUNNER_TEMP/conductor.tar.gz" | shasum -a 256 -c -
+          printf '%s  %s\n' "$SHA256" "$RUNNER_TEMP/conductor.tar.gz" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/conductor-reference"
           tar -xzf "$RUNNER_TEMP/conductor.tar.gz" -C "$RUNNER_TEMP/conductor-reference"
           APP="$(find "$RUNNER_TEMP/conductor-reference" -maxdepth 3 -name Conductor.app -type d -print -quit)"
           test -n "$APP"
           NATIVE="$APP/Contents/Resources/conductor-native-server"
-          shasum -a 256 "$NATIVE"
-          codesign --verify --strict "$NATIVE"
+          printf '%s  %s\n' '2966b389a4fc1e396da677082cf196cdd42008e724fe896fe25dd11269b2687e' "$NATIVE" | sha256sum -c -
           python3 - "$NATIVE" "$APP/Contents/Resources/app.asar" <<'PY'
           import collections, json, re, struct, sys
           native = open(sys.argv[1], 'rb').read()
