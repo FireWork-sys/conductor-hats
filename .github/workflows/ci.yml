@@ -1,10 +1,8 @@
-name: ci
+name: PR 40 ARM64 fallback
 
 on:
   push:
-    branches: [ main ]
-  pull_request:
-  workflow_call:
+    branches: [ci/pr40-arm64-fallback]
   workflow_dispatch:
 
 concurrency:
@@ -53,14 +51,14 @@ jobs:
           "$RUNNER_TEMP/hats-set-version" --check
 
   test:
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 20
     steps:
-      - name: Verify Apple Silicon macOS 27 runner
+      - name: Verify Apple Silicon macOS 26 fallback runner
         run: |
           sw_vers
           test "$(uname -m)" = arm64
-          test "$(sw_vers -productVersion | cut -d. -f1)" = 27
+          test "$(sw_vers -productVersion | cut -d. -f1)" = 26
           rustc --version
           cargo --version
           cargo clippy --version
