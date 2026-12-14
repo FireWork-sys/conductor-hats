@@ -63,5 +63,15 @@ jobs:
                   if first == b"\xcf\xfa\xed\xfe":
                       print(json.dumps({"path":rel, **(signing(first + stream.read()) or {})}))
                   elif any(s in rel.lower() for s in ("runtime", "sqlite", "runner")):
-                      print(json.dumps({"path":rel,"size":item.size,"magic":first.hex()}))
+                      data = first + stream.read()
+                      record = {"path":rel,"size":item.size,"magic":first.hex(),"sha256":hashlib.sha256(data).hexdigest()}
+                      if rel.endswith(".runner-version"):
+                          record["version"] = data.decode("ascii").strip()
+                      if first == b"\xca\xfe\xba\xbe":
+                          count = struct.unpack_from(">I", data, 4)[0]
+                          for i in range(count):
+                              cpu, sub, at, size, align = struct.unpack_from(">IIIII", data, 8 + i*20)
+                              if cpu == 0x100000c:
+                                  record["arm64"] = signing(data[at:at+size])
+                      print(json.dumps(record))
           PY
