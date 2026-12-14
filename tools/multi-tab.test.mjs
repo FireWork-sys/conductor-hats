@@ -11,7 +11,7 @@ const bundle = await build({
   platform: "node",
   write: false,
 });
-const { applyAccount, applyToWorkspace, canChoose } = await import(
+const { applyAccount, applyToWorkspace, canChoose, invalidate, loadState } = await import(
   "data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].text).toString("base64")
 );
 
@@ -34,8 +34,17 @@ function setup(session) {
       },
     },
   };
+  const editor = {
+    parentElement: null,
+    getClientRects: () => [{}],
+    closest: () => null,
+    getAttribute: () => null,
+    matches: () => true,
+    contains: () => false,
+  };
   globalThis.document = {
     querySelector: () => null,
+    querySelectorAll: () => [editor],
     getElementById: () => null,
   };
   return commands;
@@ -79,3 +88,59 @@ test("the new workspace composer still records its own choice", async () => {
   await applyAccount(composer, "codex", "work2");
   assert.ok(commands.some(command => command.endsWith("next work2 codex")));
 });
+
+/** Exercise real renderer state resolution with a fake native bridge. */
+function ownership(owner) {
+  const commands = setup(claude);
+  invalidate();
+  window.__CONDUCTOR_DESKTOP_INTERNALS__.invoke = async (_name, args) => {
+    commands.push(args.command);
+    let stdout = "";
+    if (args.command.includes('/bin/hats" resolve-session ')) stdout = owner;
+    else if (args.command.includes('/bin/hats" resolve ')) stdout = "/tmp/ws";
+    else if (args.command.includes('/bin/hats" json ')) stdout = JSON.stringify(state());
+    return { code: 0, stdout };
+  };
+  return commands;
+}
+
+test("a verified chat owner can select only its own provider", async () => {
+  const commands = ownership("/tmp/ws");
+  const selected = await loadState(true);
+  assert.equal(selected.chatId, claude);
+  assert.equal(selected.target.path, "/tmp/ws");
+  await applyAccount(selected, "claude", "work2");
+  assert.ok(commands.some(command => command.endsWith("pin work2 claude " + claude)));
+});
+
+test("a different or unknown chat owner cannot create a pin", async () => {
+  for (const owner of ["/tmp/other", ""]) {
+    const commands = ownership(owner);
+    const selected = await loadState(true);
+    assert.equal(selected.chatId, "");
+    assert.equal(canChoose(selected, "claude"), false);
+    await assert.rejects(applyAccount(selected, "claude", "work2"));
+    assert.ok(!commands.some(command => /\/bin\/hats" (?:pin|unpin|use) /.test(command)));
+  }
+});
+
+test("an unknown workspace never falls back to another visible workspace name", async () => {
+  const commands = ownership("/tmp/ws");
+  self.__TSR_ROUTER__.state.matches = [];
+  const selected = await loadState(true);
+  assert.equal(selected.target.kind, "none");
+  assert.equal(selected.chatId, "");
+  assert.ok(!commands.some(command => /\/bin\/hats" (?:workspaces|repos)\s*$/.test(command)));
+});
+
+const { registerRouteTests } = await import("./panel-anchors.test.mjs");
+const routeBundle = await build({
+  entryPoints: ["src/panel/route.ts"],
+  bundle: true,
+  format: "esm",
+  platform: "node",
+  write: false,
+});
+const { fromToolbar } = await import(
+  "data:text/javascript;base64," + Buffer.from(routeBundle.outputFiles[0].text).toString("base64"));
+registerRouteTests(fromToolbar);

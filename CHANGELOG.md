@@ -8,6 +8,14 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+- Restore Electron account controls when the ordinary chat composer shares the
+  creation dialog's placeholder. Anchor to the visible chat editor, show a
+  recoverable Accounts control when state is unavailable, and keep ambiguous
+  chat writes disabled. Test both composer layouts and their separate scopes.
+  Resolve only the committed React branch and verify chat ownership.
+- Normalize repository checkouts to their owning workspace before a targeted
+  restart; reject ambiguous checkout owners even with an explicit force flag.
+
 - Resolve provider-specific tabs in shared workspace terminals, reject ambiguous
   same-provider tabs and cross-provider IDs, and recheck the visible Electron
   tab before account selection. Never infer Codex sessions from Claude logs.

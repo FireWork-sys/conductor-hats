@@ -84,6 +84,7 @@ export function primary(state: PanelState): string {
  */
 export function openChat(state: PanelState): boolean {
   if (state.chatId) return true;
+  if (window.__CONDUCTOR_DESKTOP_INTERNALS__) return false;
   return (state.providers || []).filter((p) => !!p.session).length > 0;
 }
 
@@ -100,6 +101,10 @@ export function scopeText(state: PanelState): string {
 }
 
 export function footText(state: PanelState): string {
+  if (state.scope === "workspace" && window.__CONDUCTOR_DESKTOP_INTERNALS__ &&
+      (!state.chatId || state.providers.filter(p => p.session).length !== 1)) {
+    return "Select a supported chat tab before changing its account.";
+  }
   if (state.scope === "repository") {
     return "Applies to the workspace you create next, and to that one alone.";
   }

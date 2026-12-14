@@ -12,23 +12,54 @@ export type Fiber = {
   child?: Fiber | null;
   sibling?: Fiber | null;
   return?: Fiber | null;
+  alternate?: Fiber | null;
   stateNode?: unknown;
   memoizedProps?: Record<string, unknown> | null;
 };
 
 
+/** React keeps the initial fiber on a DOM node even after an alternate commits. */
+function committedRoot(root: Fiber): Fiber | null {
+  const state = root.stateNode as { current?: Fiber | null } | null | undefined;
+  const current = state?.current;
+  return current && typeof current === "object" && current.stateNode === root.stateNode
+    ? current : null;
+}
+
+function topOf(node: Fiber): Fiber | null {
+  let top = node;
+  for (let hops = 0; hops < 600; hops++) {
+    if (!top.return) return top;
+    top = top.return;
+  }
+  return null;
+}
+
 export function rootFiber(): Fiber | null {
   const root = document.getElementById("root") as unknown as Record<string, unknown>;
   if (!root) return null;
   const key = Object.keys(root).find((k) => k.indexOf("__reactContainer") === 0);
-  return key ? (root[key] as Fiber) : null;
+  const stored = key ? root[key] as Fiber | null : null;
+  return stored ? committedRoot(stored) || stored : null;
 }
 
-/** React hangs its fiber off the DOM node under a versioned key. */
+/** Prefer the mounted branch, not an old alternate left on the host element. */
 export function fiberOf(node: Element): Fiber | null {
   const bag = node as unknown as Record<string, unknown>;
   const key = Object.keys(bag).find((k) => k.indexOf("__reactFiber$") === 0);
-  return key ? (bag[key] as Fiber) : null;
+  const stored = key ? bag[key] as Fiber | null : null;
+  if (!stored) return null;
+  const top = topOf(stored);
+  if (!top) return null;
+  const current = committedRoot(top);
+  if (current) {
+    if (top === current) return stored;
+    const other = stored.alternate;
+    return other && other.stateNode === stored.stateNode && topOf(other) === current
+      ? other : null;
+  }
+  /* No committed-root pointer is available on some legacy renderers. */
+  return stored.alternate ? null : stored;
 }
 
 /**
@@ -70,8 +101,7 @@ export function containing(button: Element): Fiber | null {
  * old one holding the props it had at the time. Keeping one showed the account of
  * whichever workspace was open when it was cached, for every workspace after it.
  *
- * The element is stable and React hangs the current fiber off it, so reading it
- * back costs nothing and is never out of date. */
+ * The element is stable; resolve its committed fiber again on every read. */
 let anchoredTo: Element | null = null;
 let anchoredHost: Element | null = null;
 

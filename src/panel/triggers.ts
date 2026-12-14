@@ -8,6 +8,7 @@
  */
 
 import { acct, message, q } from "./cli.js";
+import { chatFooter, creationComposer, inCreationDialog, visible } from "./anchors.js";
 import { openOnPress } from "./controller.js";
 import { AGENT_ICON, cap, el, effective, primary } from "./dom.js";
 import { icon } from "./icons.js";
@@ -16,12 +17,14 @@ import { fromToolbar } from "./route.js";
 import type { PanelState } from "./state.js";
 
 function findOpenIn(): HTMLElement | null {
+  const creation = creationComposer();
   const nodes = document.querySelectorAll<HTMLElement>(
     "button,[role=button],a,[data-slot=button]"
   );
   /* Accessible name first, then visible text, then the app icon. Conductor renders
    * this control as an icon, so which of the three carries the words varies. */
   for (const n of nodes) {
+    if (!visible(n) || inCreationDialog(n, creation)) continue;
     const lbl = (
       n.getAttribute("aria-label") ||
       n.getAttribute("title") ||
@@ -31,6 +34,7 @@ function findOpenIn(): HTMLElement | null {
     if (/open (in|remote)/i.test(lbl)) return n;
   }
   for (const n of nodes) {
+    if (!visible(n) || inCreationDialog(n, creation)) continue;
     const t = (n.textContent || "").trim();
     if (t.length < 24 && /open in/i.test(t)) return n;
   }
@@ -38,7 +42,8 @@ function findOpenIn(): HTMLElement | null {
     'img[src*="app-icons"],img[src*="finder.png"]'
   );
   while (icon && icon !== document.body) {
-    if (icon.tagName === "BUTTON" || icon.getAttribute("role") === "button") return icon;
+    if ((icon.tagName === "BUTTON" || icon.getAttribute("role") === "button") &&
+        visible(icon) && !inCreationDialog(icon, creation)) return icon;
     icon = icon.parentElement;
   }
   return null;
@@ -66,31 +71,12 @@ interface MobileService {
   connections: number;
 }
 
-/**
- * The New Workspace dialog has its own control, next to the model picker, and it
- * means something different: the repository these workspaces will come from. The
- * toolbar anchor is found by product copy and by the app icon beside it, and the
- * dialog carries app icons too, so without this the same panel is offered twice
- * on one screen with two different scopes.
- */
-function insideDialog(node: HTMLElement): boolean {
-  if (node.closest("[role=dialog],[role=alertdialog],[data-slot=dialog]")) return true;
-  const composer = findComposer();
-  if (!composer) return false;
-  let card: HTMLElement | null = composer;
-  for (let i = 0; i < 8 && card; i++, card = card.parentElement) {
-    if (card.contains(node)) return true;
-  }
-  return false;
-}
-
 export function toolbarButton(): void {
   const existing = document.getElementById("cma-toolbar-btn");
-  const found = findOpenIn();
-  const anchor = found && insideDialog(found) ? null : found;
-  if (!anchor && findComposer()) {
-    /* Nothing floated over the dialog either: its own chip is the control. */
-    if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+  const anchor = findOpenIn();
+  if (!anchor && creationComposer()) {
+    existing?.remove();
+    document.getElementById("cma-mobile-btn")?.remove();
     return;
   }
   let host: HTMLElement;
@@ -101,9 +87,16 @@ export function toolbarButton(): void {
     before = anchor;
     missedToolbar = 0;
   } else {
-    /* Give the real toolbar a few render passes before giving up on it. */
-    if (++missedToolbar < 8) return;
-    host = floatingHost();
+    const footer = window.__CONDUCTOR_DESKTOP_INTERNALS__ ? chatFooter() : null;
+    if (footer) {
+      host = footer;
+      before = footer.firstElementChild as HTMLElement | null;
+      missedToolbar = 0;
+    } else {
+      /* Give the real toolbar a few render passes before giving up on it. */
+      if (++missedToolbar < 8) return;
+      host = floatingHost();
+    }
   }
 
   /* Left alone while it is still in the document and still in the right place.
@@ -120,7 +113,11 @@ export function toolbarButton(): void {
   /* The agent's mark, then the account. Which provider an account belongs to is
    * half of what the toolbar is saying, and a name alone does not carry it. */
   btn.appendChild(el("span", "cma-mark"));
-  btn.appendChild(el("span", "cma-label"));
+  btn.appendChild(el("span", "cma-label", "Accounts"));
+  if (window.__CONDUCTOR_DESKTOP_INTERNALS__) {
+    btn.hidden = false;
+    btn.title = "Loading agent accounts";
+  }
   openOnPress(btn);
 
   if (before) host.insertBefore(btn, before);
@@ -175,8 +172,18 @@ export function refreshMobileTrigger(force = false): void {
 export function refreshToolbarLabel(btn: HTMLElement, state?: PanelState): void {
   const apply = (s: PanelState): void => {
     if (s.scope !== "workspace") return;
-    if (window.__CONDUCTOR_DESKTOP_INTERNALS__ &&
-        fromToolbar().session !== (s.chatId || null)) return;
+    if (window.__CONDUCTOR_DESKTOP_INTERNALS__) {
+      const current = fromToolbar();
+      if (s.chatId && current.session !== s.chatId) return;
+      if (!s.chatId || !current.session || s.providers.filter(p => p.session).length !== 1) {
+        const lbl = btn.querySelector(".cma-label");
+        if (lbl) lbl.textContent = "Accounts";
+        btn.querySelector(".cma-mark")?.replaceChildren();
+        btn.title = "No supported active chat identified. Open Accounts for details.";
+        (btn as HTMLButtonElement).hidden = false;
+        return;
+      }
+    }
     const cur = primary(s);
     const lbl = btn.querySelector(".cma-label");
     if (lbl) lbl.textContent = cap(cur) || (s.enabled ? "Default" : "Off");
@@ -218,44 +225,23 @@ function agentShowing(state: PanelState): string {
   return any ? any.agent : "";
 }
 
-function findComposer(): HTMLElement | null {
-  const els = document.querySelectorAll<HTMLElement>("[placeholder],[data-placeholder]");
-  for (const node of els) {
-    const p =
-      node.getAttribute("placeholder") || node.getAttribute("data-placeholder") || "";
-    if (/what do you want to work on/i.test(p)) return node;
-  }
-  return null;
-}
-
-/* Walk up to the composer card, then take its last row: the one holding the model
- * picker and the Create button. */
-function composerFooter(node: HTMLElement): HTMLElement | null {
-  let e: HTMLElement | null = node;
-  for (let i = 0; i < 8 && e; i++, e = e.parentElement) {
-    const rows = e.querySelectorAll<HTMLElement>(":scope > div");
-    if (rows.length >= 2) {
-      const last = rows[rows.length - 1];
-      if (last && last.querySelector("button") && last.textContent!.length < 400) {
-        return last;
-      }
-    }
-  }
-  return null;
-}
-
 export function composerChip(): void {
-  const composer = findComposer();
-  if (!composer) return;
-  const foot = composerFooter(composer);
-  if (!foot) return;
-  if (foot.querySelector("#cma-chip")) return;
+  const creation = creationComposer();
+  const existing = document.getElementById("cma-chip");
+  if (!creation) {
+    existing?.remove();
+    return;
+  }
+  const foot = creation.footer;
+  if (existing?.parentElement === foot) return;
+  existing?.remove();
 
   const chip = el("button", "cma-chip");
   chip.id = "cma-chip";
   chip.type = "button";
-  chip.hidden = true;
-  chip.appendChild(el("span", "cma-label"));
+  chip.hidden = !window.__CONDUCTOR_DESKTOP_INTERNALS__;
+  chip.appendChild(el("span", "cma-label", "Accounts"));
+  chip.title = "Loading accounts for the new workspace";
   openOnPress(chip);
   foot.insertBefore(chip, foot.firstChild);
   refreshComposerChip();
@@ -265,6 +251,7 @@ export function refreshComposerChip(state?: PanelState): void {
   const chip = document.getElementById("cma-chip") as HTMLButtonElement | null;
   if (!chip) return;
   const apply = (s: PanelState): void => {
+    if (!chip.isConnected || s.scope !== "repository") return;
     const lbl = chip.querySelector(".cma-label");
     const name = cap(primary(s)) || "Default account";
     if (lbl) lbl.textContent = name;
@@ -275,7 +262,13 @@ export function refreshComposerChip(state?: PanelState): void {
     apply(state);
     return;
   }
-  loadState(false, "repository").then(apply).catch(() => {});
+  loadState(false, "repository").then(apply).catch((error) => {
+    if (!chip.isConnected) return;
+    const lbl = chip.querySelector(".cma-label");
+    if (lbl) lbl.textContent = "Accounts";
+    chip.title = "Account state unavailable: " + message(error);
+    chip.hidden = false;
+  });
 }
 
 /* Both refreshed from state already in hand. They can each fetch their own, and do

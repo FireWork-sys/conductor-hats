@@ -11,6 +11,7 @@
  */
 
 import { anchorFiber, NODES, rootFiber } from "./fiber.js";
+import { chatEditor } from "./anchors.js";
 import { fromRouter, WORKSPACE_KEYS } from "./router.js";
 import type { Fiber } from "./fiber.js";
 
@@ -95,21 +96,55 @@ export interface Anchored {
 
 
 
-export function fromToolbar(): Anchored {
-  /* The button is ours: we created it and put it in Conductor's toolbar, so React
-   * does not own it and it carries no fiber of its own. */
-  const button = document.getElementById("cma-toolbar-btn");
-  const node0 = button ? anchorFiber(button) : null;
-  let node: Fiber | null = node0;
-
-  const routed = window.__CONDUCTOR_DESKTOP_INTERNALS__ ? fromRouter() : null;
+/** Read only ancestors of one visible editor. An ambiguous owner or chat
+ * never authorizes an Electron account change. */
+function electronContext(): Anchored {
+  const routed = fromRouter();
   const out: Anchored = {
-    workspace: routed?.workspace || null,
-    session: routed?.workspace ? routed.session : null,
-    attached: !!node,
-    hops: 0,
+    workspace: routed.workspace, session: null, attached: false, hops: 0,
   };
-  let climbed: Fiber | null = node;
+  const editor = chatEditor();
+  if (!editor) return out;
+  const workspaces = new Set<string>();
+  const sessions = new Set<string>();
+  if (routed.workspace) workspaces.add(routed.workspace);
+  if (routed.session) sessions.add(routed.session);
+  let node = anchorFiber(editor);
+  out.attached = !!node;
+  if (!node && routed.workspace && routed.session) {
+    out.session = routed.session;
+    return out;
+  }
+  while (node && out.hops < 600) {
+    const props = node.memoizedProps;
+    const params = props?.params as Record<string, unknown> | undefined;
+    for (const bag of [params, props]) {
+      if (!bag) continue;
+      for (const key of WORKSPACE_KEYS) {
+        const id = uuid(bag[key]);
+        if (id) workspaces.add(id);
+      }
+      for (const key of ["sessionId", "localSessionId"]) {
+        const id = uuid(bag[key]);
+        if (id) sessions.add(id);
+      }
+    }
+    node = node.return || null;
+    out.hops++;
+  }
+  if (!node && workspaces.size === 1 && sessions.size === 1) {
+    out.workspace = workspaces.values().next().value || null;
+    out.session = sessions.values().next().value || null;
+  }
+  return out;
+}
+
+export function fromToolbar(): Anchored {
+  if (window.__CONDUCTOR_DESKTOP_INTERNALS__) return electronContext();
+  const button = document.getElementById("cma-toolbar-btn");
+  const node = button ? anchorFiber(button) : null;
+  const out: Anchored = { workspace: null, session: null, attached: !!node, hops: 0 };
+  let climbed = node;
   while (climbed && out.hops < 600 && !(out.workspace && out.session)) {
     const props = climbed.memoizedProps;
     if (props) {
@@ -119,14 +154,12 @@ export function fromToolbar(): Anchored {
         out.workspace = found ? found.id : null;
       }
       if (!out.session) {
-        out.session = uuid(params && params.sessionId) || uuid(props.sessionId);
+        out.session = uuid(params?.sessionId) || uuid(props.sessionId);
       }
     }
-    if (!out.session) {
-      out.session = sessionBeside(climbed);
-    }
+    if (!out.session) out.session = sessionBeside(climbed);
     climbed = climbed.return || null;
-    out.hops += 1;
+    out.hops++;
   }
   return out;
 }

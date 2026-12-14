@@ -100,3 +100,53 @@ fn a_restart_does_not_target_another_workspace() {
         .failed();
     assert!(!f.sandbox.exists("kill-log"));
 }
+
+/** An Electron project can contain an independently located repository checkout. */
+fn checkout_fixture() -> (Fixture, String) {
+    let f = Fixture::new("idle");
+    let checkout = f.sandbox.workspace("repository checkout");
+    let sql = format!(
+        "alter table workspaces add column local_id text; \
+         alter table workspaces add column project_id text; \
+         alter table workspaces add column state text; \
+         update workspaces set local_id=id, project_id='project', state='active'; \
+         create table workspace_checkouts(workspace_id text, path text); \
+         insert into workspace_checkouts values('ws','{}');",
+        checkout.replace('\'', "''")
+    );
+    let out = Command::new("sqlite3")
+        .args([f.database.as_str(), &sql])
+        .output()
+        .expect("sqlite3");
+    assert!(out.status.success());
+    (f, checkout)
+}
+
+#[test]
+fn restart_from_an_electron_checkout_uses_the_same_workspace_as_process_discovery() {
+    let (mut f, checkout) = checkout_fixture();
+    f.workspace = checkout;
+    f.run(&["restart", "claude", "chat-123"]).ok();
+    assert_eq!(f.sandbox.read("kill-log").trim(), "-TERM 123");
+}
+
+#[test]
+fn even_forced_restart_refuses_a_checkout_with_multiple_workspace_owners() {
+    let (mut f, checkout) = checkout_fixture();
+    let other = f.sandbox.workspace("other workspace");
+    let sql = format!(
+        "insert into workspaces(id, workspace_path, local_id, project_id, state) \
+         values('other','{}','other','project','active'); \
+         insert into workspace_checkouts values('other','{}');",
+        other.replace('\'', "''"),
+        checkout.replace('\'', "''")
+    );
+    let out = Command::new("sqlite3")
+        .args([f.database.as_str(), &sql])
+        .output()
+        .expect("sqlite3");
+    assert!(out.status.success());
+    f.workspace = checkout;
+    f.run(&["restart", "claude", "chat-123", "--force"]).failed();
+    assert!(!f.sandbox.exists("kill-log"));
+}

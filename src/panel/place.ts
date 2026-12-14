@@ -102,15 +102,16 @@ export function note(line: string): void {
 export function currentTarget(prefer: Prefer): Promise<Placed> {
   const routed = prefer === "workspace" ? fromRouter() : { workspace: null, session: null };
   const anchored = prefer === "workspace" ? fromToolbar() : null;
-  const chat = routed.session || (anchored && anchored.session) || "";
-  let id = routed.workspace || (anchored && anchored.workspace) || null;
+  const electron = prefer === "workspace" && !!window.__CONDUCTOR_DESKTOP_INTERNALS__;
+  const chat = electron ? anchored?.session || "" : routed.session || anchored?.session || "";
+  let id = electron ? anchored?.workspace || null : routed.workspace || anchored?.workspace || null;
   let how = routed.workspace ? "router" : id ? "toolbar" : "none";
 
   /* Counting ids across the whole tree is the last resort, and a poor one: every
    * sidebar row carries the id of the workspace it links to, so a busy window
    * offers dozens and the commonest is not the open one. */
   let scan: Scan = { id: null, fibers: 0, distinct: 0, how: "none" };
-  if (!id && prefer === "workspace") {
+  if (!id && prefer === "workspace" && !electron) {
     scan = workspaceId();
     id = scan.id;
     how = scan.how;
@@ -129,7 +130,14 @@ export function currentTarget(prefer: Prefer): Promise<Placed> {
       ? byChat(chat)
       : Promise.resolve(null);
 
-  return exact.then((found) => {
+  return exact.then(async (found): Promise<Placed> => {
+    if (electron) {
+      if (!found) return { target: { kind: "none", name: "", path: "" }, chat: "" };
+      const owner = chat ? await byChat(chat) : null;
+      const verified = !!owner && owner.path === found.path;
+      note("target by id: workspace " + found.name + " chatOwnerVerified=" + verified);
+      return { target: found, chat: verified ? chat : "" };
+    }
     if (found) {
       note("target by id: " + found.kind + " " + found.name);
       return { target: found, chat };

@@ -19,6 +19,7 @@ import {
   composerChip,
   mobileButton,
   refreshMobileTrigger,
+  refreshComposerChip,
   refreshTriggers,
   toolbarButton,
 } from "./triggers.js";
@@ -57,6 +58,13 @@ function chatChanged(): void {
   const now = (at.workspace || "") + "/" + (at.session || "");
   if (now === shownFor) return;
   shownFor = now;
+  if (window.__CONDUCTOR_DESKTOP_INTERNALS__) {
+    const button = document.getElementById("cma-toolbar-btn");
+    const label = button?.querySelector(".cma-label");
+    if (label) label.textContent = "Accounts";
+    button?.querySelector(".cma-mark")?.replaceChildren();
+    if (button) button.title = "Loading agent accounts";
+  }
   reading = true;
   invalidate();
   loadState(true)
@@ -129,9 +137,12 @@ function boot(): void {
     ) {
       return;
     }
-    loadState()
-      .then(refreshTriggers)
-      .catch(() => {});
+    if (document.getElementById("cma-toolbar-btn")) {
+      loadState()
+        .then(refreshTriggers)
+        .catch(() => {});
+    }
+    if (document.getElementById("cma-chip")) refreshComposerChip();
     refreshMobileTrigger();
   }, 8000);
   log("ready");
