@@ -1,0 +1,67 @@
+name: Electron keychain layout diagnostic
+
+on:
+  push:
+    branches: [diagnostic/electron-keychain]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - name: Inspect the pinned public vendor executable
+        env:
+          ASSET: https://cdn.crabnebula.app/asset/01M9KKZX1QRNYXVWGDVBNA42EK
+          SHA256: 84d33fa05c12a8cc12863eab7df6361b8b8b5ee1be89ccad53dfc77fdc2b9cca
+        run: |
+          set -euo pipefail
+          sw_vers
+          test "$(uname -m)" = arm64
+          curl --fail --location --retry 3 --max-time 300 "$ASSET" -o "$RUNNER_TEMP/conductor.tar.gz"
+          printf '%s  %s\n' "$SHA256" "$RUNNER_TEMP/conductor.tar.gz" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/conductor-reference"
+          tar -xzf "$RUNNER_TEMP/conductor.tar.gz" -C "$RUNNER_TEMP/conductor-reference"
+          APP="$(find "$RUNNER_TEMP/conductor-reference" -maxdepth 3 -name Conductor.app -type d -print -quit)"
+          test -n "$APP"
+          NATIVE="$APP/Contents/Resources/conductor-native-server"
+          shasum -a 256 "$NATIVE"
+          codesign --verify --strict "$NATIVE"
+          python3 - "$NATIVE" "$APP/Contents/Resources/app.asar" <<'PY'
+          import collections, json, re, struct, sys
+          native = open(sys.argv[1], 'rb').read()
+          needles = [
+              b'com.conductor.app.production.settings',
+              b'com.conductor.app.',
+              b'com.conductor.app',
+              b'.production.settings',
+              b'production.settings',
+              b'CONDUCTOR_APP_IDENTIFIER',
+              b'CONDUCTOR_KEYCHAIN',
+              b'keychain_service',
+              b'KeychainService',
+          ]
+          for needle in needles:
+              positions = [m.start() for m in re.finditer(re.escape(needle), native)]
+              print('native literal', repr(needle), 'count', len(positions))
+              for pos in positions[:16]:
+                  print(' offset', hex(pos), 'before', native[max(0,pos-12):pos].hex(), 'after', native[pos+len(needle):pos+len(needle)+40].hex())
+          env = re.findall(rb'CONDUCTOR_[A-Z][A-Z0-9_]{2,80}', native)
+          print('native environment names', json.dumps(sorted({x.decode() for x in env if any(k in x for k in (b'IDENT',b'KEYCHAIN',b'APP_',b'CHANNEL',b'CONFIG',b'SETTINGS',b'ENVIRONMENT',b'DATA'))})))
+          with open(sys.argv[2], 'rb') as asar:
+              prefix = asar.read(16)
+              header_size, _, json_size = struct.unpack_from('<III', prefix, 4)
+              header = json.loads(asar.read(json_size))
+              item = header['files']['main.cjs']
+              asar.seek(8 + header_size + int(item['offset']))
+              main = asar.read(item['size']).decode()
+          for word in ('CONDUCTOR_APP_IDENTIFIER', 'CONDUCTOR_KEYCHAIN', 'keychainService', 'production.settings', 'resolveIdentity()', 'nativeServerEnv', 'CONDUCTOR_APP_CHANNEL'):
+              hits = list(re.finditer(re.escape(word), main))
+              print('main literal', word, 'count', len(hits))
+              for m in hits[:5]:
+                  print(' ', repr(main[max(0,m.start()-80):m.end()+140]))
+          print('Read-only inspection complete; no application launched or Keychain accessed.')
+          PY
