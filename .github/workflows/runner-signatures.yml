@@ -75,3 +75,56 @@ jobs:
                                   record["arm64"] = signing(data[at:at+size])
                       print(json.dumps(record))
           PY
+
+      - name: Inspect signed-out interface labels and dynamic-library dependencies
+        run: |
+          python3 - "$RUNNER_TEMP/conductor.tar.gz" <<'PY'
+          import json, struct, sys, tarfile
+          def libs(data):
+              if data[:4] != b"\xcf\xfa\xed\xfe":
+                  return []
+              offset = 32
+              result = []
+              for _ in range(struct.unpack_from("<I", data, 16)[0]):
+                  cmd, size = struct.unpack_from("<II", data, offset)
+                  if cmd in (0xc, 0x80000018, 0x8000001f, 0x20, 0x80000023):
+                      pos = struct.unpack_from("<I", data, offset+8)[0]
+                      value = data[offset+pos:offset+size].split(b"\0", 1)[0].decode("utf8", "replace")
+                      result.append(value)
+                  offset += size
+              return result
+          labels = [
+              "Failed to start authentication", "Couldn't start sign-in",
+              "Sign up", "Sign in", "Continue in browser", "Continue in your browser",
+              "Waiting for authentication", "Waiting for sign-in", "Check your browser",
+              "Open your browser", "Opening browser", "Finish signing in",
+              "Part of Conductor stopped unexpectedly", "Failed to start agents",
+              "The runner exited during startup", "Authentication failed",
+          ]
+          with tarfile.open(sys.argv[1], "r:gz") as archive:
+              for item in archive:
+                  if not item.isfile() or "/Contents/Resources/" not in item.name:
+                      continue
+                  rel = item.name.split("/Contents/Resources/", 1)[1]
+                  if rel in ("conductor-native-server", "bin/.internal/conductor-runtime", "bin/conductor"):
+                      print(json.dumps({"file":rel, "linkedLibraries":libs(archive.extractfile(item).read())}))
+                  if rel != "app.asar":
+                      continue
+                  data = archive.extractfile(item).read()
+                  hs = struct.unpack_from("<I", data, 4)[0]
+                  js = struct.unpack_from("<I", data, 12)[0]
+                  header = json.loads(data[16:16+js])
+                  counts = {label:0 for label in labels}
+                  def walk(node, prefix=""):
+                      for name, entry in node.get("files", {}).items():
+                          path = prefix+name
+                          if "files" in entry:
+                              walk(entry, path+"/")
+                          elif path.startswith("frontend/") and path.endswith(".js") and "offset" in entry and not entry.get("unpacked"):
+                              off = 8+hs+int(entry["offset"])
+                              body = data[off:off+int(entry["size"])]
+                              for label in labels:
+                                  counts[label] += body.count(label.encode())
+                  walk(header)
+                  print(json.dumps({"knownSignedOutUILabels":{k:v for k,v in counts.items() if v}}))
+          PY
