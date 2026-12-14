@@ -125,6 +125,14 @@ jobs:
                               body = data[off:off+int(entry["size"])]
                               for label in labels:
                                   counts[label] += body.count(label.encode())
+                              if b"Couldn't start sign-in" in body and b"Sign up" in body:
+                                  origin = body.find(b"Couldn't start sign-in")
+                                  offsets = {}
+                                  for label in labels:
+                                      where = body.find(label.encode(), max(0, origin-12000), min(len(body), origin+12000))
+                                      if where != -1:
+                                          offsets[label] = where-origin
+                                  print(json.dumps({"signupUIAsset":path,"labelOffsetsFromFailure":offsets}))
                   walk(header)
                   print(json.dumps({"knownSignedOutUILabels":{k:v for k,v in counts.items() if v}}))
           PY
