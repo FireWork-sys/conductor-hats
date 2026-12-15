@@ -135,7 +135,7 @@ fn remote_effort_never_presses_conductors_cycling_thinking_control() {
         &controls,
         &[
             "applyEffort(item.session, item.value)",
-            "effortThroughMenu(item)",
+            "effortThroughMenu(item, current)",
         ],
         "effort application order",
     );
@@ -178,8 +178,11 @@ fn remote_run_settings_are_applied_before_the_queued_message() {
 
 #[test]
 fn remote_new_chats_use_conductors_own_action() {
+    let create =
+        std::fs::read_to_string(common::repo().join("src/panel/remote-create.ts")).unwrap();
+    let body = format!("{}\n{}", source(), create);
     must(
-        &source(),
+        &body,
         &[
             "newChatButton()",
             "new chat(?:, same files)?",

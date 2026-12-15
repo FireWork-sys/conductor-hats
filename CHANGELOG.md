@@ -8,6 +8,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+- Recheck the active workspace, chat and composer after asynchronous mobile
+  checks, so a tab switch cannot create a chat or change run settings elsewhere.
+  Cover delayed checks, menu selection and draft protection with regression tests.
+
 - Prefer the vendor's dedicated chat input and local Send control over terminal
   and source editors; keep mobile delivery tied to the same mounted composer.
 - Keep the new-workspace preference usable for projects without a single repo

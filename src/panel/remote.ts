@@ -10,6 +10,8 @@
 import { acct, log, q } from "./cli.js";
 import { chatControls, creationComposer, visibleDialog } from "./anchors.js";
 import { applyControl, controlCommand, type Control } from "./controls.js";
+import { remoteContext } from "./remote-context.js";
+import { createChat, createCommand, type CreateClaim } from "./remote-create.js";
 import { fromToolbar } from "./route.js";
 import { projectWorkspacePath } from "./router.js";
 
@@ -25,13 +27,6 @@ interface RemoteRoute {
   workspace_id: string;
   repository_id: string;
   group_kind?: "project" | "repository";
-}
-
-interface CreateClaim {
-  id: string;
-  session: string;
-  workspace: string;
-  lease: string;
 }
 
 let busy = false;
@@ -81,62 +76,6 @@ function release(item: Claim): Promise<string> {
     "remote release " + q(item.session) + " " + q(item.id) + " " + q(item.lease)
   ).catch(() => "");
 }
-
-function createCommand(action: "complete" | "release", item: CreateClaim): Promise<string> {
-  return acct("remote create-" + action + " " + q(JSON.stringify(item))).catch(() => "");
-}
-
-function newChatButton(): HTMLElement | null {
-  return Array.from(document.querySelectorAll<HTMLElement>("button,[role=button]"))
-    .filter((node) => node.getClientRects().length > 0 && !node.hasAttribute("disabled"))
-    .find((node) => {
-      const hint = [
-        node.getAttribute("aria-label"),
-        node.getAttribute("title"),
-        node.getAttribute("data-tooltip"),
-        node.textContent,
-      ].filter(Boolean).join(" ");
-      return /new chat(?:, same files)?/i.test(hint);
-    }) || null;
-}
-
-async function chatCreated(item: CreateClaim): Promise<boolean> {
-  const raw = await acct("remote create-check " + q(JSON.stringify(item)));
-  const result = JSON.parse(raw) as { applied?: boolean };
-  return !!result.applied;
-}
-
-/** Uses Conductor's visible action, with its documented Command-T command as fallback. */
-async function createChat(item: CreateClaim): Promise<boolean> {
-  if (await chatCreated(item)) {
-    await createCommand("complete", item);
-    return true;
-  }
-  const button = newChatButton();
-  if (button) {
-    button.click();
-  } else {
-    const active = document.activeElement as HTMLElement | null;
-    active?.blur();
-    document.body.dispatchEvent(new KeyboardEvent("keydown", {
-      key: "t",
-      code: "KeyT",
-      metaKey: true,
-      bubbles: true,
-      cancelable: true,
-    }));
-  }
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    if (await chatCreated(item)) {
-      await createCommand("complete", item);
-      log("remote new chat created", item.workspace);
-      return true;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  return false;
-}
-
 
 async function openQueuedChat(
   ui: ReturnType<typeof parts>,
@@ -202,6 +141,7 @@ async function deliver(): Promise<boolean> {
     return false;
   }
 
+  const current = remoteContext(where, ui, parts);
   busy = true;
   let item: Claim | null = null;
   let submitted = false;
@@ -211,21 +151,22 @@ async function deliver(): Promise<boolean> {
       create: CreateClaim | null;
       message: Claim | null;
     };
-    const active = fromToolbar();
-    if (active.workspace !== where.workspace || active.session !== where.session) {
+    if (!current()) {
       if (taken.control) await controlCommand("release", taken.control);
       if (taken.create) await createCommand("release", taken.create);
       if (taken.message) await release(taken.message);
       return false;
     }
     if (taken.control) {
-      if (await applyControl(taken.control)) return true;
+      if (taken.control.session === where.session &&
+          await applyControl(taken.control, current)) return true;
       await controlCommand("release", taken.control);
       blockedUntil = Date.now() + 600;
       return false;
     }
     if (taken.create) {
-      if (await createChat(taken.create)) return true;
+      if (taken.create.session === where.session && taken.create.workspace === where.workspace &&
+          await createChat(taken.create, current)) return true;
       await createCommand("release", taken.create);
       blockedUntil = Date.now() + 5000;
       return false;
@@ -237,7 +178,7 @@ async function deliver(): Promise<boolean> {
     }
     const still = fromToolbar();
     const live = parts();
-    if (still.session !== item.session || !live || !empty(live.editor)) {
+    if (still.session !== item.session || !live || !empty(live.editor) || !current()) {
       await release(item);
       return false;
     }
@@ -247,7 +188,8 @@ async function deliver(): Promise<boolean> {
     const after = fromToolbar();
     const mounted = parts();
     const same = after.session === item.session && after.workspace === where.workspace &&
-      mounted?.editor === live.editor && mounted.send === live.send && live.editor.isConnected;
+      mounted?.editor === live.editor && mounted.send === live.send && live.editor.isConnected &&
+      !creationComposer() && !visibleDialog();
     const unchanged = (live.editor.innerText || live.editor.textContent || "").trim() ===
       item.message.trim();
     if (!ready || !same || !unchanged) {
