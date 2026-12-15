@@ -8,6 +8,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+- Run CI directly on the Electron UI fix branch, including pushes made before
+  a pull request is opened.
+
 - Recheck the active workspace, chat and composer after asynchronous mobile
   checks, so a tab switch cannot create a chat or change run settings elsewhere.
   Cover delayed checks, menu selection and draft protection with regression tests.
