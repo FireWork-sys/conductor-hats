@@ -9,6 +9,7 @@
  */
 
 import { acct, log, q } from "./cli.js";
+import { chatControls, visible as shown } from "./anchors.js";
 import { applyEffort, modelHandler } from "./picker.js";
 
 export interface Control {
@@ -31,16 +32,18 @@ async function applied(item: Control): Promise<boolean> {
 }
 
 function visible(node: HTMLElement): boolean {
-  return node.getClientRects().length > 0 && !node.hasAttribute("disabled");
+  return node.isConnected && shown(node) && !node.hasAttribute("disabled") &&
+    node.getAttribute("aria-disabled") !== "true";
 }
 
 function words(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 }
 
-async function selectModel(item: Control): Promise<boolean> {
+async function selectModel(item: Control, current: () => boolean): Promise<boolean> {
+  if (!current()) return false;
   const handler = modelHandler(item.session, item.value, item.before);
-  if (!handler) return false;
+  if (!handler || !current()) return false;
   try {
     await handler(item.value, { focusComposer: false });
     return true;
@@ -89,11 +92,11 @@ function exactChoice(label: string, item: Control): boolean {
 }
 
 function controlScope(): HTMLElement | null {
-  const composer = document.querySelector<HTMLElement>('[data-testid="composer-input"]');
-  let scope = composer;
-  for (let hops = 0; scope && hops < 7; hops += 1, scope = scope.parentElement) {
-    const send = scope.querySelector('[data-testid="composer-send-button"]');
-    if (send && scope.querySelectorAll("button,[role=button]").length > 2) return scope;
+  const composer = chatControls();
+  let scope = composer?.editor.parentElement;
+  for (let hops = 0; scope && hops < 7 && scope !== document.body && scope.id !== "root";
+    hops += 1, scope = scope.parentElement) {
+    if (scope.contains(composer!.send) && buttons(scope).length > 1) return scope;
   }
   return null;
 }
@@ -160,13 +163,14 @@ function overlayChoices(): HTMLElement[] {
   return direct.concat(nested).filter(visible);
 }
 
-function waitFor(match: (node: HTMLElement) => boolean, timeout: number): Promise<HTMLElement | null> {
+function waitFor(match: (node: HTMLElement) => boolean, current: () => boolean): Promise<HTMLElement | null> {
   const started = Date.now();
   return new Promise((resolve) => {
     const check = (): void => {
+      if (!current()) return resolve(null);
       const choice = overlayChoices().find(match);
       if (choice) resolve(choice);
-      else if (Date.now() - started >= timeout) resolve(null);
+      else if (Date.now() - started >= 1800) resolve(null);
       else setTimeout(check, 40);
     };
     check();
@@ -174,70 +178,81 @@ function waitFor(match: (node: HTMLElement) => boolean, timeout: number): Promis
 }
 
 /** Conductor opens the Effort list on hover, so a click alone never reaches it. */
-function hover(node: HTMLElement): void {
+function hover(node: HTMLElement, current: () => boolean): void {
   const Kind = typeof PointerEvent === "function" ? PointerEvent : MouseEvent;
   for (const name of ["pointerover", "pointerenter", "mouseover", "mouseenter", "pointermove"]) {
+    if (!current() || !visible(node)) return;
     node.dispatchEvent(new Kind(name, { bubbles: !name.endsWith("enter"), cancelable: true }));
   }
 }
 
-function dismiss(): false {
+function dismiss(current: () => boolean): false {
   for (let press = 0; press < 2; press += 1) {
+    if (!current()) return false;
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   }
   return false;
 }
 
 /** The picker's own Effort submenu, for a build whose handler cannot be read. */
-async function effortThroughMenu(item: Control): Promise<boolean> {
+async function effortThroughMenu(item: Control, current: () => boolean): Promise<boolean> {
+  if (!current()) return false;
   const scope = controlScope();
   const button = scope && pickerButton(scope);
-  if (!button) return false;
+  if (!button || !current()) return false;
   button.click();
-  const submenu = await waitFor((node) => /^effort( |$)/.test(words(node.textContent || "")), 1800);
-  if (!submenu) return dismiss();
-  hover(submenu);
+  const submenu = await waitFor((node) => /^effort( |$)/.test(words(node.textContent || "")), current);
+  if (!current()) return false;
+  if (!submenu || !visible(submenu)) return dismiss(current);
+  hover(submenu, current);
+  if (!current() || !visible(submenu)) return false;
   submenu.click();
-  const choice = await waitFor((node) => exactChoice(node.textContent || "", item), 1800);
-  if (!choice) return dismiss();
+  const choice = await waitFor((node) => exactChoice(node.textContent || "", item), current);
+  if (!current()) return false;
+  if (!choice || !visible(choice)) return dismiss(current);
   choice.click();
   return true;
 }
 
-async function throughControl(item: Control): Promise<boolean> {
+async function throughControl(item: Control, current: () => boolean): Promise<boolean> {
+  if (!current()) return false;
   const scope = controlScope();
   const button = scope && opener(scope, item);
-  if (!button) return false;
+  if (!button || !current()) return false;
   button.click();
   if (item.setting === "fast") return true;
-  const choice = await waitFor((node) => exactChoice(node.textContent || "", item), 1800);
-  if (!choice) return dismiss();
+  const choice = await waitFor((node) => exactChoice(node.textContent || "", item), current);
+  if (!current()) return false;
+  if (!choice || !visible(choice)) return dismiss(current);
   choice.click();
   return true;
 }
 
-async function invoke(item: Control): Promise<boolean> {
+async function invoke(item: Control, current: () => boolean): Promise<boolean> {
+  if (!current()) return false;
   if (item.setting === "model") {
-    return (await selectModel(item)) || (await throughControl(item));
+    return (await selectModel(item, current)) || (await throughControl(item, current));
   }
   if (item.setting === "effort") {
-    return (await applyEffort(item.session, item.value)) || (await effortThroughMenu(item));
+    return (await applyEffort(item.session, item.value)) || (await effortThroughMenu(item, current));
   }
-  return throughControl(item);
+  return throughControl(item, current);
 }
 
-export async function applyControl(item: Control): Promise<boolean> {
+/** A completed request may be acknowledged after a tab switch; new UI actions may not. */
+export async function applyControl(item: Control, current: () => boolean): Promise<boolean> {
   if (await applied(item)) {
     await controlCommand("complete", item);
     return true;
   }
-  if (!(await invoke(item))) return false;
+  if (!current() || !(await invoke(item, current))) return false;
   for (let attempt = 0; attempt < 20; attempt += 1) {
     if (await applied(item)) {
       await controlCommand("complete", item);
       log("remote run setting applied", item.setting, item.session);
       return true;
     }
+    if (!current()) return false;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   return false;
